@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAdminSessionValid } from "@/lib/auth";
+import { authorizeAdminRoute } from "@/lib/admin-security";
 import {
   createGuestImportTemplateBuffer,
   GUEST_IMPORT_TEMPLATE_FILENAME,
@@ -10,8 +10,9 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
-  if (!(await isAdminSessionValid())) {
-    return NextResponse.redirect(new URL("/admin/login", request.url));
+  const rejection = await authorizeAdminRoute(request);
+  if (rejection) {
+    return rejection;
   }
 
   const buffer = await createGuestImportTemplateBuffer();

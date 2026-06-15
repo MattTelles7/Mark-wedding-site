@@ -20,15 +20,81 @@
 
 ## Security
 
-- Validate RSVP input on the server.
-- Rely on React output escaping; never render RSVP content as raw HTML.
-- Keep the RSVP honeypot and submission rate limit.
-- Keep the admin login rate limit.
-- Store only signed admin session cookies with `httpOnly`, `sameSite`, and
-  production `secure` settings.
-- Keep `ADMIN_PASSWORD` and `SESSION_SECRET` in environment variables.
-- Never commit `.env` or database files.
-- Keep `/admin`, admin mutations, and CSV export protected server-side.
+Security is a first-class project priority. Every pull request must include a
+security review, even when the change appears unrelated to security.
+
+### SQL And Database Access
+
+- Use parameterized queries for every value: `$1`, `$2`, and a values array.
+- Never concatenate or interpolate user-controlled values into SQL strings.
+- Dynamic table names, columns, sort fields, directions, limits, or offsets are
+  allowed only through a hardcoded allowlist.
+- DB-facing features require injection regression tests. Run
+  `npm run security:scan` to reject obvious interpolated SQL.
+- Migration SQL is trusted repository code only. Migrations remain
+  forward-only and data-preserving.
+
+### Admin Authentication And CSRF
+
+- Admin authentication is enforced server-side. Client-only protection is
+  forbidden.
+- Keep `ADMIN_PASSWORD` and `SESSION_SECRET` in environment variables. Never
+  place secrets in source, logs, tests, URLs, or documentation.
+- Admin cookies must remain signed, `httpOnly`, `sameSite: strict`, and
+  `secure` on public HTTPS. `SESSION_COOKIE_SECURE=false` is only for localhost
+  or an isolated HTTP test VM.
+- Every state-changing admin action must call the centralized
+  `requireAdminAction()` guard. Login must call
+  `requireTrustedMutationRequest()`. Private admin routes must call
+  `authorizeAdminRoute()`.
+- The centralized guard must validate admin auth plus `Origin`/`Host` and Fetch
+  Metadata. SameSite cookies alone are not CSRF protection.
+- Production allowed origins must be explicit. Wildcards are forbidden.
+
+### Input, Output, And Uploads
+
+- Validate all untrusted input on the server and apply explicit length and
+  count limits.
+- Rely on React escaping and never use `dangerouslySetInnerHTML` for
+  user-controlled content.
+- Keep CSV formula-injection protection for every user-controlled export cell.
+- Admin uploads remain `.xlsx` only, parsed server-side in memory, discarded
+  after processing, and add-only.
+- Enforce upload byte, sheet, row, column, and cell-length limits. Reject
+  formulas and unsupported workbook formats.
+- Never log workbook contents, full guest lists, or individual session values.
+
+### Headers, Dependencies, And Logging
+
+- Preserve the security headers in `next.config.ts` and maintain the CSP.
+- CSP starts report-only and may move to enforcement only after production
+  validation. Enable HSTS only after HTTPS is confirmed stable.
+- Commit `package-lock.json`, run `npm run audit:high`, and keep Dependabot
+  enabled for npm and GitHub Actions.
+- Avoid unnecessary dependencies. Document any non-registry or tarball
+  dependency and ensure its lockfile integrity is pinned.
+- Log security events through `logSecurityEvent()` without passwords, secrets,
+  cookies, database URLs, workbook contents, or full guest data.
+- Keep RSVP and admin-login rate limits and the RSVP honeypot.
+
+### Required Security Review Before Merge
+
+1. Does this touch auth, sessions, cookies, admin actions, RSVP submission,
+   imports, exports, database queries, install scripts, or dependencies?
+2. Can user input reach SQL, filesystem, logs, redirects, headers, HTML, CSV,
+   or shell commands?
+3. Are all SQL queries parameterized?
+4. Are admin mutations protected by auth and origin/CSRF checks?
+5. Are inputs validated and length-limited?
+6. Are outputs escaped or safely encoded?
+7. Are secrets avoided in code, logs, tests, and docs?
+8. Does this preserve `postgres_data`?
+9. Does this expose a new route, dependency, upload surface, or public data
+   surface?
+10. What tests prove the security property?
+
+Never commit `.env` or database files. The Postgres data-preservation rules
+below are security requirements, not optional deployment guidance.
 
 ## Git Workflow
 

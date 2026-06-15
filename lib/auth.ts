@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { logSecurityEvent } from "./security-log";
 
 const SESSION_COOKIE = "wedding_admin_session";
 const SESSION_DURATION_SECONDS = 8 * 60 * 60;
@@ -29,6 +30,80 @@ function sign(expiresAt: string) {
     .digest("hex");
 }
 
+export function adminSessionCookieOptions(
+  environment: { SESSION_COOKIE_SECURE?: string } = {
+    SESSION_COOKIE_SECURE: process.env.SESSION_COOKIE_SECURE,
+  },
+) {
+  return {
+    httpOnly: true as const,
+    secure: environment.SESSION_COOKIE_SECURE === "true",
+    sameSite: "strict" as const,
+    maxAge: SESSION_DURATION_SECONDS,
+    path: "/",
+  };
+}
+
+export function getAdminCookieConfigurationIssue(
+  environment: {
+    NODE_ENV?: string;
+    SESSION_COOKIE_SECURE?: string;
+  } = process.env,
+): string | undefined {
+  if (
+    environment.NODE_ENV === "production" &&
+    environment.SESSION_COOKIE_SECURE !== "true"
+  ) {
+    return "SESSION_COOKIE_SECURE must be true for a production deployment.";
+  }
+}
+
+export function warnIfAdminCookieConfigurationIsInsecure() {
+  const issue = getAdminCookieConfigurationIssue();
+  if (issue) {
+    logSecurityEvent("insecure_admin_cookie_configuration", {
+      issue,
+      nodeEnvironment: process.env.NODE_ENV,
+    });
+  }
+}
+
+export function createAdminSessionToken(
+  nowSeconds = Math.floor(Date.now() / 1000),
+) {
+  const expiresAt = String(nowSeconds + SESSION_DURATION_SECONDS);
+  return `${expiresAt}.${sign(expiresAt)}`;
+}
+
+export function isAdminSessionTokenValid(
+  value: string | undefined,
+  nowSeconds = Math.floor(Date.now() / 1000),
+) {
+  if (!value) {
+    return false;
+  }
+
+  const [expiresAt, signature, extra] = value.split(".");
+  if (!expiresAt || !signature || extra) {
+    return false;
+  }
+
+  const expiresAtNumber = Number(expiresAt);
+  if (
+    !Number.isSafeInteger(expiresAtNumber) ||
+    expiresAtNumber <= nowSeconds ||
+    expiresAtNumber > nowSeconds + SESSION_DURATION_SECONDS
+  ) {
+    return false;
+  }
+
+  try {
+    return safeEqual(signature, sign(expiresAt));
+  } catch {
+    return false;
+  }
+}
+
 export function verifyAdminPassword(candidate: string) {
   const configuredPassword = process.env.ADMIN_PASSWORD;
   if (!configuredPassword) {
@@ -44,18 +119,20 @@ export function verifyAdminPassword(candidate: string) {
 }
 
 export async function createAdminSession() {
-  const expiresAt = String(
-    Math.floor(Date.now() / 1000) + SESSION_DURATION_SECONDS,
-  );
+  const configurationIssue = getAdminCookieConfigurationIssue();
+  if (configurationIssue) {
+    logSecurityEvent("insecure_admin_cookie_configuration", {
+      issue: configurationIssue,
+      nodeEnvironment: process.env.NODE_ENV,
+    });
+  }
   const cookieStore = await cookies();
 
-  cookieStore.set(SESSION_COOKIE, `${expiresAt}.${sign(expiresAt)}`, {
-    httpOnly: true,
-    secure: process.env.SESSION_COOKIE_SECURE === "true",
-    sameSite: "lax",
-    maxAge: SESSION_DURATION_SECONDS,
-    path: "/",
-  });
+  cookieStore.set(
+    SESSION_COOKIE,
+    createAdminSessionToken(),
+    adminSessionCookieOptions(),
+  );
 }
 
 export async function clearAdminSession() {
@@ -66,31 +143,7 @@ export async function clearAdminSession() {
 export async function isAdminSessionValid() {
   const cookieStore = await cookies();
   const value = cookieStore.get(SESSION_COOKIE)?.value;
-
-  if (!value) {
-    return false;
-  }
-
-  const [expiresAt, signature, extra] = value.split(".");
-  if (!expiresAt || !signature || extra) {
-    return false;
-  }
-
-  const expiresAtNumber = Number(expiresAt);
-  const now = Math.floor(Date.now() / 1000);
-  if (
-    !Number.isSafeInteger(expiresAtNumber) ||
-    expiresAtNumber <= now ||
-    expiresAtNumber > now + SESSION_DURATION_SECONDS
-  ) {
-    return false;
-  }
-
-  try {
-    return safeEqual(signature, sign(expiresAt));
-  } catch {
-    return false;
-  }
+  return isAdminSessionTokenValid(value);
 }
 
 export async function requireAdmin() {

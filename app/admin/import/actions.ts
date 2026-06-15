@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminAction } from "@/lib/admin-security";
 import {
   fileToImportBuffer,
   GUEST_IMPORT_READER,
@@ -10,6 +10,7 @@ import {
 } from "@/lib/import-parser";
 import { importValidGuestRows, previewGuestImport } from "@/lib/import-service";
 import type { GuestImportActionResult } from "@/lib/import-types";
+import { logSecurityEvent } from "@/lib/security-log";
 
 type UploadDiagnostics = {
   fileName: string;
@@ -53,10 +54,10 @@ function logUploadStage(
 ) {
   const details = { ...diagnostics, parseStage, ...context };
   if (error === undefined) {
-    console.info("Admin guest import upload", details);
+    logSecurityEvent("admin_import_upload", details, "info");
     return;
   }
-  console.error("Admin guest import upload failed", {
+  logSecurityEvent("admin_import_upload_failed", {
     ...details,
     error: errorMessage(error),
   });
@@ -107,7 +108,11 @@ function importFailure(error: unknown): GuestImportActionResult {
     message.startsWith("Upload ") || message.startsWith("The uploaded file ");
 
   if (!expectedUploadError) {
-    console.error("Admin guest import failed", error);
+    logSecurityEvent("admin_import_failed", {
+      errorType: error instanceof Error ? error.name : typeof error,
+    });
+  } else {
+    logSecurityEvent("admin_import_rejected", { reason: message });
   }
 
   return {
@@ -119,7 +124,7 @@ function importFailure(error: unknown): GuestImportActionResult {
 export async function previewGuestImportAction(
   formData: FormData,
 ): Promise<GuestImportActionResult> {
-  await requireAdmin();
+  await requireAdminAction();
 
   try {
     return await previewGuestImport(await parseUpload(formData));
@@ -131,7 +136,7 @@ export async function previewGuestImportAction(
 export async function importValidGuestRowsAction(
   formData: FormData,
 ): Promise<GuestImportActionResult> {
-  await requireAdmin();
+  await requireAdminAction();
 
   try {
     const result = await importValidGuestRows(await parseUpload(formData));

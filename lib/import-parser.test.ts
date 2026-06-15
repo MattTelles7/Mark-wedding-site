@@ -13,6 +13,11 @@ import {
   GUEST_IMPORT_HEADERS,
   GUEST_IMPORT_SHEETS,
   LEGACY_GUEST_IMPORT_HEADERS,
+  MAX_IMPORT_CELL_CHARACTERS,
+  MAX_IMPORT_COLUMNS,
+  MAX_IMPORT_ROWS,
+  MAX_IMPORT_SHEETS,
+  MAX_IMPORT_UPLOAD_BYTES,
 } from "./import-types";
 
 async function workbookBuffer(
@@ -336,12 +341,106 @@ describe("guest import parser", () => {
     await expect(fileToImportBuffer(file)).rejects.toThrow(".xlsx");
   });
 
+  it("rejects every unsupported spreadsheet extension", async () => {
+    for (const extension of ["xls", "xlsm", "csv", "numbers"]) {
+      const file = new File(["unsupported"], `guests.${extension}`);
+      await expect(fileToImportBuffer(file)).rejects.toThrow(".xlsx");
+    }
+  });
+
   it("rejects an empty xlsx upload cleanly", async () => {
     const file = new File([], "guests.xlsx");
 
     await expect(fileToImportBuffer(file)).rejects.toThrow(
       "Upload a completed .xlsx template",
     );
+  });
+
+  it("rejects uploads larger than the configured byte limit", async () => {
+    const file = new File(
+      [new Uint8Array(MAX_IMPORT_UPLOAD_BYTES + 1)],
+      "guests.xlsx",
+    );
+
+    await expect(fileToImportBuffer(file)).rejects.toThrow("too large");
+  });
+
+  it("rejects workbooks with too many sheets", async () => {
+    const workbook = new ExcelJS.Workbook();
+    for (let index = 0; index <= MAX_IMPORT_SHEETS; index += 1) {
+      workbook.addWorksheet(
+        index === 0 ? GUEST_IMPORT_SHEETS.guests : `Sheet ${index}`,
+      );
+    }
+
+    const parsed = await parseGuestImportWorkbook(
+      Buffer.from(await workbook.xlsx.writeBuffer()),
+    );
+
+    expect(parsed.fatalError).toContain("too many sheets");
+  });
+
+  it("rejects workbooks with too many rows before conversion", async () => {
+    const rows = Array.from({ length: MAX_IMPORT_ROWS + 1 }, (_, index) => [
+      `Guest ${index}`,
+      "Wolfe",
+      "",
+      "",
+      "",
+    ]);
+
+    const parsed = await parseGuestImportWorkbook(sheetJsWorkbookBuffer(rows));
+
+    expect(parsed.fatalError).toContain("more than 5,000 data rows");
+  });
+
+  it("rejects workbooks with too many columns", async () => {
+    const headers = [
+      "First Name",
+      "Last Name",
+      ...Array.from(
+        { length: MAX_IMPORT_COLUMNS - 1 },
+        (_, index) => `Extra ${index}`,
+      ),
+    ];
+    const parsed = await parseGuestImportWorkbook(
+      sheetJsWorkbookBuffer([headers.map(() => "value")], headers),
+    );
+
+    expect(parsed.fatalError).toContain("more than 50 columns");
+  });
+
+  it("rejects overlong workbook cells before field validation", async () => {
+    const parsed = await parseGuestImportWorkbook(
+      await workbookBuffer([
+        ["x".repeat(MAX_IMPORT_CELL_CHARACTERS + 1), "Wolfe", "", "", ""],
+      ]),
+    );
+
+    expect(parsed.fatalError).toContain("10,000 characters or fewer");
+  });
+
+  it("rejects actual formula cells without evaluating them", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet(GUEST_IMPORT_SHEETS.guests);
+    sheet.addRow([...GUEST_IMPORT_HEADERS]);
+    const row = sheet.addRow(["", "Wolfe", "", "", ""]);
+    row.getCell(1).value = { formula: "1+1", result: 2 };
+
+    const parsed = await parseGuestImportWorkbook(
+      Buffer.from(await workbook.xlsx.writeBuffer()),
+    );
+
+    expect(parsed.fatalError).toContain("Formula cells are not allowed");
+  });
+
+  it("keeps formula-looking plain text as data without executing it", async () => {
+    const parsed = await parseGuestImportWorkbook(
+      await workbookBuffer([["=SUM(1,1)", "Wolfe", "", "", ""]]),
+    );
+
+    expect(parsed.fatalError).toBeUndefined();
+    expect(parsed.rows[0].firstName).toBe("=SUM(1,1)");
   });
 
   it("returns a safe error and reports the underlying bad-binary error", async () => {

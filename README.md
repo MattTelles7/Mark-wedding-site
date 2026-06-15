@@ -49,6 +49,12 @@ Do not use `main` as the active development branch.
      of at least 32 characters.
    - `SESSION_COOKIE_SECURE=false` allows admin login over localhost or an
      isolated HTTP test VM. Set it to `true` when the public site uses HTTPS.
+   - `ADMIN_ALLOWED_ORIGINS` lists full origins allowed to make private admin
+     requests. Production values must use explicit origins without wildcards.
+   - `CSP_MODE=report-only` records policy violations without blocking content.
+     Change it to `enforce` only after production validation.
+   - `ENABLE_HSTS=false` avoids forcing HTTPS in local/test environments. Set it
+     to `true` only after public HTTPS is stable, then rebuild the app.
    - `NEXT_SERVER_ACTION_ALLOWED_ORIGINS` lists public hostnames that may submit
      Next.js server actions through Cloudflare/reverse proxies. Defaults include
      `wolfe-wedding.com` and `www.wolfe-wedding.com`.
@@ -119,10 +125,11 @@ seven-column template remains accepted for backward compatibility, but new
 downloads use only the simple five-column format.
 
 Uploads are parsed in memory and not stored on disk. Only `.xlsx` files are
-accepted, with a 10 MB upload limit and 5,000 data-row limit. SheetJS reads
-uploads for compatibility with structurally valid files from Excel, Numbers,
-Google Sheets, LibreOffice, and generated workbook tools. ExcelJS remains in
-use only for generating the styled download template.
+accepted, with a 10 MB upload limit, 10-sheet limit, 5,000 data-row limit,
+50-column limit, and 10,000-character absolute cell limit. Formula cells are
+rejected. SheetJS reads uploads for compatibility with structurally valid files
+from Excel, Numbers, Google Sheets, LibreOffice, and generated workbook tools.
+ExcelJS remains in use only for generating the styled download template.
 
 If an upload cannot be read, check the app server logs. They record the filename,
 file size, MIME type, parse stage, reader, parsed sheet names, and underlying
@@ -138,10 +145,31 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run security:check
 ```
 
 Database integration tests require `DATABASE_URL` to be set. Tests skip
 gracefully without it; CI runs them against a real Postgres instance.
+
+`security:check` scans source query calls for interpolated SQL and runs
+`npm audit --audit-level=high`. The SheetJS dependency uses its official
+0.20.3 tarball because that release is not published to the npm registry; its
+URL and SHA-512 integrity are pinned in `package-lock.json`.
+
+## Security
+
+- Public and admin inputs are validated server-side and database values use
+  parameterized PostgreSQL queries.
+- State-changing admin actions require a valid signed session, trusted
+  `Origin`/`Host`, and acceptable Fetch Metadata.
+- Admin cookies are `httpOnly` and `sameSite: strict`; public HTTPS must set
+  `SESSION_COOKIE_SECURE=true`.
+- CSP defaults to report-only. HSTS is opt-in so local and isolated HTTP test
+  deployments continue to work.
+- Security events are logged without secrets, session values, workbook
+  contents, or full guest lists.
+- Every pull request uses the security checklist in
+  `.github/pull_request_template.md`.
 
 ## Docker
 

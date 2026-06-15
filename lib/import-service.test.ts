@@ -253,6 +253,45 @@ describeDb("guest import service", () => {
     ]);
   });
 
+  it("treats SQL injection payloads in imported fields as plain data", async () => {
+    const lastNamePayload = "Telles'; DROP TABLE invited_guests; --";
+    const firstNamePayload = "'); DROP TABLE households; --";
+    const result = await importValidGuestRows(
+      parsed([
+        row({
+          rowNumber: 2,
+          searchLastName: lastNamePayload,
+          householdName: `The ${lastNamePayload} Family`,
+          firstName: firstNamePayload,
+          personLastName: lastNamePayload,
+          notes: "' OR 1=1 --",
+        }),
+      ]),
+    );
+
+    expect(result.success).toBe(true);
+    const [household] = await getHouseholds();
+    expect(household.searchLastName).toBe(lastNamePayload);
+    expect(household.guests[0]).toMatchObject({
+      firstName: firstNamePayload,
+      lastName: lastNamePayload,
+      notes: "' OR 1=1 --",
+    });
+
+    const tables = await query<{
+      households: string;
+      invited_guests: string;
+    }>(
+      `SELECT
+         to_regclass('public.households')::text AS households,
+         to_regclass('public.invited_guests')::text AS invited_guests`,
+    );
+    expect(tables[0]).toEqual({
+      households: "households",
+      invited_guests: "invited_guests",
+    });
+  });
+
   it("final import adds missing people without updating existing household or guest data", async () => {
     const householdId = await createHousehold({
       householdName: "The Wolfe Family",
