@@ -3,7 +3,10 @@ import {
   defaultHouseholdName,
   GUEST_IMPORT_HEADER_ALIASES,
   GUEST_IMPORT_SHEETS,
+  MAX_IMPORT_CELL_CHARACTERS,
+  MAX_IMPORT_COLUMNS,
   MAX_IMPORT_ROWS,
+  MAX_IMPORT_SHEETS,
   MAX_IMPORT_UPLOAD_BYTES,
   normalizeImportHeader,
   normalizeImportText,
@@ -36,6 +39,11 @@ export const WORKBOOK_FORMAT_ERROR =
   "The workbook was readable, but the Guests sheet or required headers were not found.";
 
 type WorksheetRow = unknown[];
+type WorksheetCell = {
+  f?: unknown;
+  v?: unknown;
+  w?: unknown;
+};
 
 function textFromCellValue(value: unknown): string {
   if (value === null || value === undefined) {
@@ -73,6 +81,81 @@ function unreadableWorkbook(
     emptyRowsIgnored: 0,
     fatalError: "The uploaded file could not be read as an .xlsx workbook.",
   };
+}
+
+function workbookLimitError(message: string): ParsedGuestImportWorkbook {
+  return {
+    rows: [],
+    errors: [],
+    emptyRowsIgnored: 0,
+    fatalError: message,
+  };
+}
+
+function worksheetCells(sheet: XLSX.WorkSheet): WorksheetCell[] {
+  const denseRows = (sheet as XLSX.WorkSheet & { "!data"?: unknown[][] })[
+    "!data"
+  ];
+  if (Array.isArray(denseRows)) {
+    return denseRows
+      .flatMap((row) => (Array.isArray(row) ? row : []))
+      .filter((cell) => typeof cell === "object" && cell !== null)
+      .map((cell) => cell as WorksheetCell);
+  }
+
+  return Object.entries(sheet)
+    .filter(([address]) => !address.startsWith("!"))
+    .map(([, cell]) => cell)
+    .filter((cell) => typeof cell === "object" && cell !== null)
+    .map((cell) => cell as WorksheetCell);
+}
+
+function validateWorkbookLimits(
+  workbook: XLSX.WorkBook,
+): ParsedGuestImportWorkbook | undefined {
+  if (workbook.SheetNames.length > MAX_IMPORT_SHEETS) {
+    return workbookLimitError(
+      `The workbook has too many sheets. The maximum is ${MAX_IMPORT_SHEETS}.`,
+    );
+  }
+
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    const rangeReference = sheet?.["!ref"];
+    if (rangeReference) {
+      const range = XLSX.utils.decode_range(rangeReference);
+      const columnCount = range.e.c - range.s.c + 1;
+      const rowCount = range.e.r - range.s.r + 1;
+      if (columnCount > MAX_IMPORT_COLUMNS) {
+        return workbookLimitError(
+          `The workbook has more than ${MAX_IMPORT_COLUMNS} columns in a sheet.`,
+        );
+      }
+      if (rowCount > MAX_IMPORT_ROWS + 1) {
+        return workbookLimitError(
+          `The workbook has more than ${MAX_IMPORT_ROWS.toLocaleString()} data rows in a sheet.`,
+        );
+      }
+    }
+
+    for (const cell of worksheetCells(sheet)) {
+      if (typeof cell.f === "string" && cell.f.trim()) {
+        return workbookLimitError(
+          "Formula cells are not allowed in guest import workbooks.",
+        );
+      }
+      for (const value of [cell.v, cell.w]) {
+        if (
+          typeof value === "string" &&
+          value.length > MAX_IMPORT_CELL_CHARACTERS
+        ) {
+          return workbookLimitError(
+            `Workbook cells must be ${MAX_IMPORT_CELL_CHARACTERS.toLocaleString()} characters or fewer.`,
+          );
+        }
+      }
+    }
+  }
 }
 
 type GuestImportColumns = Partial<Record<GuestImportColumn, number>>;
@@ -245,7 +328,7 @@ export async function parseGuestImportWorkbook(
     workbook = XLSX.read(buffer, {
       type: "buffer",
       cellDates: false,
-      cellFormula: false,
+      cellFormula: true,
       cellHTML: false,
       cellNF: false,
       cellStyles: false,
@@ -257,6 +340,10 @@ export async function parseGuestImportWorkbook(
     return unreadableWorkbook(error, options);
   }
   options.onWorkbookLoaded?.(workbook.SheetNames);
+  const workbookLimitFailure = validateWorkbookLimits(workbook);
+  if (workbookLimitFailure) {
+    return workbookLimitFailure;
+  }
 
   const sheet = workbook.Sheets[GUEST_IMPORT_SHEETS.guests];
   if (!sheet) {

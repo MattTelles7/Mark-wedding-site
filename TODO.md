@@ -37,6 +37,18 @@
       generation, and cover namespace-prefixed workbook XML.
 - [x] Simplify new XLSX templates to one person per row and group matching last
       names into `The [Last Name] Family`.
+- [x] Audit all application SQL and add parameterized-query injection
+      regressions plus an interpolated-SQL source scan.
+- [x] Add centralized admin session, Origin/Host, and Fetch Metadata guards.
+- [x] Add report-only/enforced CSP controls and opt-in HSTS.
+- [x] Harden admin cookies, security logging, XLSX limits, dependency auditing,
+      Dependabot, and the pull-request security checklist.
+- [ ] Validate admin mutations and private exports on the test VM, including a
+      rejected fake cross-site Origin request.
+- [ ] Validate report-only CSP and all security headers on the public proxy
+      path, then set `CSP_MODE=enforce`.
+- [ ] Set `SESSION_COOKIE_SECURE=true` and `ENABLE_HSTS=true` only after public
+      HTTPS is confirmed stable.
 - [ ] Verify the robust XLSX parser on the Debian test VM with template
       re-upload, external/sample workbook preview, populated import, duplicate
       re-upload, and data-preservation checks.
@@ -55,5 +67,7 @@
 
 ## Later
 
+- [ ] Monitor ExcelJS for a compatible release that removes its transitive
+      moderate `uuid` advisory; do not apply npm's breaking downgrade.
 - [ ] Consider signed invitation codes if surname search is not private enough.
 - [ ] Add a database backup helper only if VM-level backups are not adequate.

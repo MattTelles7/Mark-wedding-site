@@ -18,6 +18,7 @@ npm run lint          # ESLint, zero warnings allowed
 npm run typecheck     # tsc --noEmit
 npm test              # Vitest tests (DB integration tests skip without DATABASE_URL)
 npm run build         # Next.js production build
+npm run security:check # SQL construction scan + high-severity dependency audit
 npm run dev           # Dev server at http://localhost:3000
 npm run db:migrate    # Run database migrations manually (requires DATABASE_URL)
 ```
@@ -112,9 +113,18 @@ parsed sheet names, and the underlying error without logging workbook contents.
 
 **Security rules:**
 
-- All admin mutations and CSV export are protected server-side
-- Session cookie: `httpOnly`, `sameSite: lax`, `secure` when `SESSION_COOKIE_SECURE=true`
-- Honeypot field and in-memory rate limits on RSVP search and submission
+- Read the complete security section and pre-merge checklist in `RULES.md`
+- Parameterized SQL only; run `npm run security:scan`
+- Every admin mutation uses `requireAdminAction()`; login uses
+  `requireTrustedMutationRequest()`; private routes use
+  `authorizeAdminRoute()`
+- Session cookie: `httpOnly`, `sameSite: strict`, `secure` when
+  `SESSION_COOKIE_SECURE=true`
+- Preserve CSP/security headers; HSTS is enabled only after HTTPS validation
+- Validate and length-limit server inputs; keep CSV formula protection
+- XLSX uploads stay server-side, in-memory, limited, formula-free, and add-only
+- Log through `logSecurityEvent()` without secrets or full guest/workbook data
+- Honeypot field and in-memory rate limits remain on RSVP search/submission
 - Proxy forwarding headers trusted only when `TRUST_PROXY_HEADERS=true`
 - Never commit `.env`
 - NEVER run `docker compose down -v` — this destroys Postgres data
@@ -130,6 +140,9 @@ cp .env.example .env
 | `ADMIN_PASSWORD`                         | Admin login password (`admin` for local dev only)               |
 | `SESSION_SECRET`                         | Signs session cookie (32+ random chars, NOT the login password) |
 | `SESSION_COOKIE_SECURE`                  | `false` for HTTP dev/test, `true` for HTTPS production          |
+| `ADMIN_ALLOWED_ORIGINS`                  | Explicit full origins allowed to make admin requests            |
+| `CSP_MODE`                               | `report-only` initially; `enforce` after validation             |
+| `ENABLE_HSTS`                            | `true` only after public HTTPS is confirmed stable              |
 | `DATABASE_URL`                           | Postgres connection string (required)                           |
 | `POSTGRES_DB`                            | Postgres database name (used by docker-compose)                 |
 | `POSTGRES_USER`                          | Postgres user (used by docker-compose)                          |

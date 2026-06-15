@@ -9,6 +9,10 @@ FROM node:22-bookworm-slim AS builder
 
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
+ARG CSP_MODE=report-only
+ARG ENABLE_HSTS=false
+ENV CSP_MODE=$CSP_MODE
+ENV ENABLE_HSTS=$ENABLE_HSTS
 
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .

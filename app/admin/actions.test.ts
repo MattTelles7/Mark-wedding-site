@@ -36,8 +36,12 @@ vi.mock("next/navigation", () => ({
 vi.mock("../../lib/auth", () => ({
   clearAdminSession: vi.fn(),
   createAdminSession: vi.fn(),
-  requireAdmin: vi.fn(async () => undefined),
   verifyAdminPassword: vi.fn(() => true),
+}));
+
+vi.mock("../../lib/admin-security", () => ({
+  requireAdminAction: vi.fn(async () => undefined),
+  requireTrustedMutationRequest: vi.fn(async () => undefined),
 }));
 
 vi.mock("../../lib/database", () => ({
@@ -165,6 +169,7 @@ vi.mock("../../lib/database", () => ({
 // ---------------------------------------------------------------------------
 
 import { revalidatePath } from "next/cache";
+import { requireAdminAction } from "../../lib/admin-security";
 import {
   autosaveGuestAction,
   autosaveHouseholdAction,
@@ -188,6 +193,7 @@ describe("admin server actions", () => {
     });
 
     expect(result.success).toBe(true);
+    expect(requireAdminAction).toHaveBeenCalled();
     expect(mockDb.households).toHaveLength(1);
     expect(revalidatePath).toHaveBeenCalledWith("/admin");
     expect(revalidatePath).toHaveBeenCalledWith("/rsvp");

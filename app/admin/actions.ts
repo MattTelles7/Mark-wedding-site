@@ -5,9 +5,12 @@ import { redirect } from "next/navigation";
 import {
   clearAdminSession,
   createAdminSession,
-  requireAdmin,
   verifyAdminPassword,
 } from "../../lib/auth";
+import {
+  requireAdminAction,
+  requireTrustedMutationRequest,
+} from "../../lib/admin-security";
 import {
   createHouseholdWithGuests,
   createGuest,
@@ -32,6 +35,7 @@ import type {
 } from "../../lib/admin-validation";
 import { rateLimit } from "../../lib/rate-limit";
 import { getRequestIp } from "../../lib/request";
+import { logSecurityEvent } from "../../lib/security-log";
 
 export type LoginFormState = {
   message?: string;
@@ -60,7 +64,9 @@ function invalidIdResult<T = undefined>(): AdminMutationResult<T> {
 function mutationFailure<T = undefined>(
   error: unknown,
 ): AdminMutationResult<T> {
-  console.error("Admin RSVP mutation failed", error);
+  logSecurityEvent("admin_mutation_failed", {
+    errorType: error instanceof Error ? error.name : typeof error,
+  });
   return {
     success: false,
     message: "Not saved. Check the information and try again.",
@@ -71,6 +77,7 @@ export async function login(
   _previousState: LoginFormState,
   formData: FormData,
 ): Promise<LoginFormState> {
+  await requireTrustedMutationRequest();
   const ip = await getRequestIp();
   const limit = rateLimit({
     key: `admin-login:${ip}`,
@@ -79,6 +86,7 @@ export async function login(
   });
 
   if (!limit.allowed) {
+    logSecurityEvent("admin_login_rate_limited", { ip });
     return {
       message: `Too many login attempts. Try again in ${Math.ceil(limit.retryAfterSeconds / 60)} minutes.`,
     };
@@ -86,20 +94,23 @@ export async function login(
 
   const password = String(formData.get("password") ?? "");
   if (!verifyAdminPassword(password)) {
+    logSecurityEvent("admin_login_failed", { ip });
     return { message: "The password is incorrect." };
   }
 
   await createAdminSession();
+  logSecurityEvent("admin_login_succeeded", { ip }, "info");
   redirect("/admin");
 }
 
 export async function logout() {
+  await requireAdminAction();
   await clearAdminSession();
   redirect("/admin/login");
 }
 
 export async function toggleRsvps(formData: FormData) {
-  await requireAdmin();
+  await requireAdminAction();
   await setRsvpsOpen(text(formData, "open") === "true");
   revalidateRsvpViews();
 }
@@ -107,7 +118,7 @@ export async function toggleRsvps(formData: FormData) {
 export async function createHouseholdAction(
   input: AdminHouseholdCreationInput,
 ): Promise<AdminMutationResult<{ householdId: number }>> {
-  await requireAdmin();
+  await requireAdminAction();
 
   try {
     const result = await createAdminHousehold(adminRepository, input);
@@ -130,7 +141,7 @@ export async function autosaveHouseholdAction(
     contactPhone: string;
   }>
 > {
-  await requireAdmin();
+  await requireAdminAction();
 
   if (!Number.isSafeInteger(input.id) || input.id <= 0) {
     return invalidIdResult();
@@ -150,7 +161,7 @@ export async function autosaveHouseholdAction(
 export async function removeHouseholdAction(
   householdId: number,
 ): Promise<AdminMutationResult> {
-  await requireAdmin();
+  await requireAdminAction();
   if (!Number.isSafeInteger(householdId) || householdId <= 0) {
     return invalidIdResult();
   }
@@ -176,7 +187,7 @@ export async function createGuestAction(
     notes: string;
   }>
 > {
-  await requireAdmin();
+  await requireAdminAction();
 
   if (!Number.isSafeInteger(householdId) || householdId <= 0) {
     return invalidIdResult();
@@ -204,7 +215,7 @@ export async function autosaveGuestAction(
     notes: string;
   }>
 > {
-  await requireAdmin();
+  await requireAdminAction();
 
   if (!Number.isSafeInteger(guestId) || guestId <= 0) {
     return invalidIdResult();
@@ -224,7 +235,7 @@ export async function autosaveGuestAction(
 export async function removeGuestAction(
   guestId: number,
 ): Promise<AdminMutationResult> {
-  await requireAdmin();
+  await requireAdminAction();
   if (!Number.isSafeInteger(guestId) || guestId <= 0) {
     return invalidIdResult();
   }
@@ -249,7 +260,7 @@ export async function setHouseholdSubmissionAction(
   householdId: number,
   isLocked: boolean,
 ): Promise<AdminMutationResult> {
-  await requireAdmin();
+  await requireAdminAction();
   if (!Number.isSafeInteger(householdId) || householdId <= 0) {
     return invalidIdResult();
   }

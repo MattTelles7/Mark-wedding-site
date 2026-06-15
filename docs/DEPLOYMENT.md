@@ -50,6 +50,20 @@ The installer never runs `docker compose down -v` or deletes Docker volumes.
 Keep `SESSION_COOKIE_SECURE=false` while accessing an isolated test VM over
 plain HTTP. Set it to `true` before serving the public site over HTTPS.
 
+Set `ADMIN_ALLOWED_ORIGINS` to explicit full public origins. Wildcards are
+rejected. Same-origin localhost/IP requests continue to work for local and
+isolated VM testing.
+
+Security headers are selected during the Docker build:
+
+- Start with `CSP_MODE=report-only`.
+- After validating the public site and browser console, set
+  `CSP_MODE=enforce`.
+- Set `ENABLE_HSTS=true` only after HTTPS is stable and
+  `SESSION_COOKIE_SECURE=true`.
+- Rebuild with `docker compose up -d --build` after changing either header
+  setting.
+
 Database schema migrations run automatically when the app starts via
 `instrumentation.ts` → `lib/migrate.ts`. Migrations are forward-only and
 idempotent. Future migrations must never drop or rewrite existing data.
@@ -140,3 +154,18 @@ when the VM is firewalled so direct public traffic cannot spoof those headers.
 `NEXT_SERVER_ACTION_ALLOWED_ORIGINS` should include any public Cloudflare or
 reverse-proxy hostnames that submit admin/RSVP forms. The app defaults include
 `wolfe-wedding.com` and `www.wolfe-wedding.com`.
+
+`ADMIN_ALLOWED_ORIGINS` is separate and uses full origins such as
+`https://wolfe-wedding.com`. Admin mutations also reject cross-site Fetch
+Metadata and require an `Origin` header.
+
+## Dependency Security
+
+Run `npm run security:check` before deployment. SheetJS 0.20.3 remains an
+official URL dependency because it is not published to the npm registry; the
+tarball URL and integrity hash are pinned in `package-lock.json`.
+
+The current ExcelJS dependency transitively uses `uuid` 8 and produces a
+moderate npm advisory. npm's proposed automatic fix is a breaking ExcelJS
+downgrade, so it is tracked for a compatible upstream release. The required
+high-severity audit passes.
