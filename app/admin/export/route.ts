@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAdminSessionValid } from "@/lib/auth";
+import { authorizeAdminRoute } from "@/lib/admin-security";
 import { householdRsvpsToCsv } from "@/lib/csv";
 import { getHouseholdExportRows } from "@/lib/database";
 
@@ -7,8 +7,9 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
-  if (!(await isAdminSessionValid())) {
-    return NextResponse.redirect(new URL("/admin/login", request.url));
+  const rejection = await authorizeAdminRoute(request);
+  if (rejection) {
+    return rejection;
   }
 
   const csv = householdRsvpsToCsv(await getHouseholdExportRows());

@@ -65,11 +65,17 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
+      - name: Scan for unsafe SQL construction
+        run: npm run security:scan
+
       - name: Run database migrations
         run: npm run db:migrate
 
       - name: Test
         run: npm test
+
+      - name: Audit high-severity dependencies
+        run: npm run audit:high
 
       - name: Build
         run: npm run build

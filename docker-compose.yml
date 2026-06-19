@@ -24,6 +24,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        CSP_MODE: ${CSP_MODE:-report-only}
+        ENABLE_HSTS: ${ENABLE_HSTS:-false}
     container_name: wedding-rsvp
     restart: unless-stopped
     env_file:

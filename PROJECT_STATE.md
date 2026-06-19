@@ -12,28 +12,29 @@
 - **Deployment/data**: the test VM is expected at `192.168.50.194:3000`.
   PostgreSQL data must never be reset, truncated, replaced, or removed. Never
   run `docker compose down -v`.
-- **Current focus**: validate the robust admin `.xlsx` import on the test VM,
-  then load the real invitation list. SheetJS reads uploaded workbooks while
-  ExcelJS generates the styled template. New templates use one person per row
-  with `First Name`, `Last Name`, `Email`, `Phone`, and `Admin Notes`; matching
-  last names become `The [Last Name] Family`.
+- **Current focus**: security hardening is implemented in the application and
+  project workflow. Admin mutations now use centralized session +
+  origin/Fetch-Metadata checks; SQL injection, session, header, upload, and
+  logging regressions are covered. The next deployment task is validating these
+  controls together with the existing robust `.xlsx` import on the test VM.
 - **Import safety**: import is admin-only, in-memory, transactional, add-only,
   duplicate-aware, and unable to update or delete existing records.
-- **Recent work**: PostgreSQL migration, admin household management, Cloudflare
-  Server Action origins, simple templates, explicit family-grouping previews,
-  and SheetJS upload parsing for external-writer compatibility.
+- **Recent work**: parameterized-SQL audit and scan, admin CSRF/origin guards,
+  strict admin cookies, CSP/HSTS controls, safe security logging, hardened XLSX
+  limits, dependency auditing/Dependabot, and a required PR security checklist.
 - **Validation**: generated-template upload, independently generated workbook
   parsing, namespace-prefixed `workbook.xml`, malformed binary handling,
   readable-workbook format errors, formatting, lint, type checking,
   PostgreSQL-backed import and duplicate re-upload tests, production build, and
   deployment-script syntax.
-- **Pending**: deploy the merged parser fix to the test VM; verify template
-  download/re-upload, populated workbook preview/import, duplicate re-upload,
-  unchanged existing data, public surname lookup, app restart/rebuild
-  persistence, and server log diagnostics. On June 12, 2026, SSH to
-  `192.168.50.194` timed out through the current VPN route.
+- **Pending**: deploy the merged security and parser changes to the test VM;
+  verify admin login/mutations, blocked cross-site requests, report-only CSP,
+  security headers, template re-upload, populated import, duplicate re-upload,
+  unchanged existing data, and restart/rebuild persistence. On June 12, 2026,
+  SSH to `192.168.50.194` timed out through the current VPN route.
 - **Commands**: `npm run format`, `npm run lint`, `npm run typecheck`,
   `npm test`, `npm run build`, `bash -n install.sh update.sh`,
+  `npm run security:check`,
   `docker compose up -d --build`, and
   `curl http://localhost:3000/api/health`.
 
@@ -50,6 +51,19 @@
   ExcelJS remains only for styled template generation.
 - Upload-stage diagnostics identify the reader and distinguish unreadable files
   from readable workbooks with bad structure.
+- Admin state changes require a signed admin session plus a trusted
+  `Origin`/`Host` and acceptable Fetch Metadata through one centralized guard.
+- Admin cookies use `sameSite: strict`; insecure production-cookie
+  configuration emits a security warning without breaking isolated HTTP test
+  VMs.
+- CSP defaults to report-only. Enforced CSP and HSTS are explicit build-time
+  deployment settings.
+- SQL query call sites are scanned for interpolation, and PostgreSQL-backed
+  tests cover malicious public search, admin field/filter, and import values.
+- XLSX uploads enforce byte, sheet, row, column, cell-length, and formula
+  restrictions before import planning.
+- CI runs the SQL scan and high-severity npm audit. Dependabot covers npm and
+  GitHub Actions.
 - New XLSX templates use five human-readable columns and group people by last
   name. The previous seven-column workbook remains accepted for compatibility.
 - All public pages remain unchanged in design.
@@ -59,9 +73,10 @@
 
 ## Last Completed Feature
 
-Admin XLSX bulk import: admins can download a styled Excel template, upload a
-completed `.xlsx`, preview row-level errors/warnings/duplicates, and import valid
-rows into Postgres without updating or deleting existing records.
+Security hardening: centralized admin auth/origin guards, SQL injection
+regression coverage and scanning, CSP/HSTS controls, strict session cookies,
+hardened XLSX validation, safe security logging, dependency checks, and
+mandatory security review documentation.
 
 ## Database
 
@@ -90,6 +105,10 @@ completing VM validation.
 - Verify postgres container healthy (`docker compose ps`).
 - Verify `/api/health` returns `{ status: "ok", database: "ok" }`.
 - Verify admin login works with configured `ADMIN_PASSWORD`.
+- Verify same-origin admin mutations work and a fake cross-site Origin is
+  rejected.
+- Inspect response headers for CSP, frame protection, content-type protection,
+  referrer policy, and permissions policy.
 - Verify household creation, guest management, public RSVP flow.
 - Verify the downloaded XLSX template can be uploaded and previewed.
 - Verify a populated XLSX previews/imports and a second upload skips duplicates.
@@ -220,11 +239,20 @@ Table `invited_guests`:
   supply their former household/person override columns. Duplicate guest
   detection uses same household + same first name + same last name.
 - Template limits are `.xlsx` only, 10 MB maximum upload, 5,000 data rows.
+- Workbook limits also cap sheets at 10, columns at 50, and cells at 10,000
+  characters; formula cells are rejected.
 - Uploaded workbooks are decoded with SheetJS. ExcelJS is retained only for
   generating the styled template.
 - Proxy forwarding headers are trusted only when `TRUST_PROXY_HEADERS=true`.
 - `ADMIN_PASSWORD` is the admin login password. `SESSION_SECRET` signs cookies and
   is never typed by the user.
+- Admin mutations use `requireAdminAction()` and explicit allowed origins.
+- CSP remains report-only until production validation. HSTS is enabled only
+  after HTTPS is stable.
+- SheetJS 0.20.3 remains an integrity-pinned official tarball because that
+  release is not available from the npm registry.
+- The high-severity dependency audit passes. ExcelJS still carries a transitive
+  moderate `uuid` advisory pending a compatible upstream release.
 - Backups are via Proxmox VM snapshots. No app-level backup script exists.
 - The `postgres_data` Docker named volume must never be deleted. Never run
   `docker compose down -v`.

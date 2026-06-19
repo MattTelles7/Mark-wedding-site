@@ -8,8 +8,8 @@ vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 
-vi.mock("@/lib/auth", () => ({
-  requireAdmin: vi.fn(async () => undefined),
+vi.mock("@/lib/admin-security", () => ({
+  requireAdminAction: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/lib/import-service", () => ({
@@ -17,7 +17,7 @@ vi.mock("@/lib/import-service", () => ({
   previewGuestImport: vi.fn(),
 }));
 
-import { requireAdmin } from "@/lib/auth";
+import { requireAdminAction } from "@/lib/admin-security";
 import { revalidatePath } from "next/cache";
 import { importValidGuestRows, previewGuestImport } from "@/lib/import-service";
 import {
@@ -28,8 +28,8 @@ import {
 describe("admin import actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(requireAdmin).mockReset();
-    vi.mocked(requireAdmin).mockResolvedValue(undefined);
+    vi.mocked(requireAdminAction).mockReset();
+    vi.mocked(requireAdminAction).mockResolvedValue(undefined);
     vi.mocked(previewGuestImport).mockImplementation(async (parsed) =>
       parsed.fatalError
         ? {
@@ -77,11 +77,12 @@ describe("admin import actions", () => {
       errors: [],
     });
     vi.spyOn(console, "info").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
 
   it("rejects non-admin access before reading upload data", async () => {
-    vi.mocked(requireAdmin).mockRejectedValueOnce(new Error("redirect"));
+    vi.mocked(requireAdminAction).mockRejectedValueOnce(new Error("redirect"));
 
     await expect(previewGuestImportAction(new FormData())).rejects.toThrow(
       "redirect",
@@ -89,7 +90,7 @@ describe("admin import actions", () => {
   });
 
   it("rejects non-admin final imports before reading upload data", async () => {
-    vi.mocked(requireAdmin).mockRejectedValueOnce(new Error("redirect"));
+    vi.mocked(requireAdminAction).mockRejectedValueOnce(new Error("redirect"));
 
     await expect(importValidGuestRowsAction(new FormData())).rejects.toThrow(
       "redirect",
@@ -166,7 +167,7 @@ describe("admin import actions", () => {
       }),
     );
     expect(console.info).toHaveBeenCalledWith(
-      "Admin guest import upload",
+      "[security] admin_import_upload",
       expect.objectContaining({
         parseStage: "workbook-loaded",
         reader: GUEST_IMPORT_READER,
@@ -225,8 +226,8 @@ describe("admin import actions", () => {
       message: "The uploaded file could not be read as an .xlsx workbook.",
       errors: [],
     });
-    expect(console.error).toHaveBeenCalledWith(
-      "Admin guest import upload failed",
+    expect(console.warn).toHaveBeenCalledWith(
+      "[security] admin_import_upload_failed",
       expect.objectContaining({
         fileName: "broken.xlsx",
         fileSize: 14,

@@ -25,7 +25,28 @@ import {
   setHouseholdLocked,
   setRsvpsOpen,
   updateGuest,
+  updateHousehold,
 } from "./database";
+
+const SQL_INJECTION_PAYLOADS = [
+  "' OR 1=1 --",
+  "%' OR '1'='1",
+  "'); DROP TABLE households; --",
+  "Telles'; DROP TABLE invited_guests; --",
+  "Telles\u2019; DROP TABLE households; --",
+];
+
+async function expectApplicationTablesToExist() {
+  const rows = await query<{ households: string; invited_guests: string }>(
+    `SELECT
+       to_regclass('public.households')::text AS households,
+       to_regclass('public.invited_guests')::text AS invited_guests`,
+  );
+  expect(rows[0]).toEqual({
+    households: "households",
+    invited_guests: "invited_guests",
+  });
+}
 
 describeDb("settings", () => {
   it("starts with RSVPs closed and can toggle", async () => {
@@ -127,6 +148,59 @@ describeDb("household RSVP workflow", () => {
     });
     expect(results[0]).not.toHaveProperty("contactEmail");
     expect(results[0].guests[0]).not.toHaveProperty("notes");
+  });
+
+  it("does not allow SQL injection through public or admin household search", async () => {
+    const householdId = await createHousehold({
+      householdName: "The Telles Family",
+      searchLastName: "Telles",
+    });
+    await createGuest(householdId, {
+      firstName: "Matt",
+      lastName: "Telles",
+    });
+
+    for (const payload of SQL_INJECTION_PAYLOADS) {
+      expect(await searchPublicHouseholds(payload)).toEqual([]);
+      expect(await getHouseholds(payload)).toEqual([]);
+      await expectApplicationTablesToExist();
+    }
+  });
+
+  it("stores SQL-like admin autosave values as data without executing them", async () => {
+    const householdId = await createHousehold({
+      householdName: "The Safe Family",
+      searchLastName: "Safe",
+    });
+    const guestId = await createGuest(householdId, {
+      firstName: "Safe",
+      lastName: "Guest",
+    });
+    const householdPayload = "'); DROP TABLE households; --";
+    const guestPayload = "Telles'; DROP TABLE invited_guests; --";
+
+    await updateHousehold(householdId, {
+      householdName: householdPayload,
+      searchLastName: guestPayload,
+    });
+    await updateGuest(guestId, {
+      firstName: householdPayload,
+      lastName: guestPayload,
+      status: "pending",
+      notes: "' OR 1=1 --",
+    });
+
+    const [household] = await getHouseholds();
+    expect(household).toMatchObject({
+      householdName: householdPayload,
+      searchLastName: guestPayload,
+    });
+    expect(household.guests[0]).toMatchObject({
+      firstName: householdPayload,
+      lastName: guestPayload,
+      notes: "' OR 1=1 --",
+    });
+    await expectApplicationTablesToExist();
   });
 
   it("reports individual and household dashboard counts", async () => {

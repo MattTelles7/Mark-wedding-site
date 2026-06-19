@@ -46,6 +46,9 @@ export const GUEST_IMPORT_HEADER_ALIASES: Record<
 
 export const MAX_IMPORT_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_IMPORT_ROWS = 5_000;
+export const MAX_IMPORT_SHEETS = 10;
+export const MAX_IMPORT_COLUMNS = 50;
+export const MAX_IMPORT_CELL_CHARACTERS = 10_000;
 
 export type GuestImportRow = {
   rowNumber: number;

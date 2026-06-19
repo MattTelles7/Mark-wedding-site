@@ -6,6 +6,15 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- Centralized admin request authorization with signed-session,
+  Origin/Host, and Fetch Metadata validation.
+- SQL injection regression coverage for public search, admin search/edit
+  values, and imported guest fields.
+- An AST-based interpolated-SQL scan, high-severity npm audit scripts, CI
+  enforcement, and Dependabot configuration.
+- Configurable report-only/enforced Content Security Policy and opt-in HSTS.
+- Safe structured security-event logging and a pull-request security checklist.
+- XLSX limits for workbook sheets, columns, absolute cell length, and formulas.
 - Admin-only `.xlsx` import with a downloadable `Guests`, `Instructions`, and
   `Example` workbook.
 - Dry-run previews for families to create, existing families matched, people to
@@ -17,6 +26,11 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- Admin session cookies now use `sameSite: strict`; insecure production-cookie
+  settings emit an explicit warning while isolated HTTP test VMs remain usable.
+- Admin mutations, logout, import actions, CSV export, and template download now
+  use centralized server-side authorization helpers.
+- `tsx` was updated to 4.22.4 to remove a high-severity esbuild advisory.
 - New guest templates use `First Name`, `Last Name`, `Email`, `Phone`, and
   `Admin Notes`, with one invited person per row.
 - People with the same last name are grouped into

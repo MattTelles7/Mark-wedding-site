@@ -11,7 +11,10 @@
     "format:write": "prettier --write .",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "security:scan": "node scripts/security-scan.mjs",
+    "audit:high": "npm audit --audit-level=high",
+    "security:check": "npm run security:scan && npm run audit:high"
   },
   "dependencies": {
     "exceljs": "^4.4.0",
@@ -30,7 +33,7 @@
     "eslint-config-next": "16.2.7",
     "jszip": "^3.10.1",
     "prettier": "3.8.3",
-    "tsx": "4.19.4",
+    "tsx": "4.22.4",
     "typescript": "5.9.3",
     "vitest": "4.1.8"
   },
